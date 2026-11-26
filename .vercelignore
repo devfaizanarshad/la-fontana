@@ -1,0 +1,5 @@
+# Not needed on the live site: keep them out of the deployment so they cannot be downloaded.
+db/
+dev-server.js
+project-context.md
+.env*
