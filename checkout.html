@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f1e4">
+  <title>Checkout — La Fontana</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="checkout.css">
+  <script src="checkout.js" defer></script>
+</head>
+<body>
+  <header class="co-header">
+    <a class="co-brand" href="index.html#pizzas" aria-label="La Fontana — back to the menu">
+      <span class="co-brand-name">LA FONTANA</span><span class="co-brand-sub">ITALIAN TAKEAWAY</span>
+    </a>
+    <a class="co-back" href="index.html#pizzas">← Back to menu</a>
+  </header>
+
+  <main class="co-main" id="co-main">
+    <h1>Checkout</h1>
+    <p class="co-lead">Collection only · 53a High Street, Thames Ditton · Thursday–Saturday, 17:00–21:00</p>
+
+    <div class="co-empty" id="co-empty" hidden>
+      <h2>Your basket is empty</h2>
+      <p>Choose something from the menu first.</p>
+      <a class="co-btn co-btn-primary" href="index.html#pizzas">Browse the menu</a>
+    </div>
+
+    <form class="co-grid" id="co-form" novalidate hidden>
+      <div class="co-steps">
+        <section class="co-card" aria-labelledby="h-details">
+          <h2 id="h-details"><span class="co-num">1</span> Your details</h2>
+          <div class="co-fields">
+            <label>Full name<input name="name" autocomplete="name" required maxlength="80"></label>
+            <label>Phone number<input name="phone" type="tel" autocomplete="tel" required maxlength="25" placeholder="07…"></label>
+            <label class="co-wide">Email <em>(optional, we'll send your confirmation and tell you when it's ready)</em><input name="email" type="email" autocomplete="email" maxlength="120"></label>
+            <div class="co-hp" aria-hidden="true"><label>Leave this empty<input name="website" type="text" tabindex="-1" autocomplete="off"></label></div>
+          </div>
+        </section>
+
+        <section class="co-card" aria-labelledby="h-time">
+          <h2 id="h-time"><span class="co-num">2</span> Collection time</h2>
+          <div id="co-slots-state" class="co-muted">Loading available times…</div>
+          <div class="co-weeks" id="co-weeks"></div>
+          <div class="co-days" id="co-days" role="tablist" aria-label="Collection day"></div>
+          <div class="co-slots" id="co-slots" role="group" aria-label="Collection times"></div>
+          <ul class="co-legend" id="co-legend" hidden>
+            <li><i class="dot dot-free"></i> Available</li>
+            <li><i class="dot dot-full"></i> Fully booked — you can ask us</li>
+          </ul>
+          <div class="co-request" id="co-request" hidden role="status">
+            <strong>This time is fully booked.</strong>
+            <p>You can still ask. We'll look at your request and call you to confirm, or suggest the nearest time.</p>
+          </div>
+        </section>
+
+        <section class="co-card" aria-labelledby="h-notes">
+          <h2 id="h-notes"><span class="co-num">3</span> Anything we should know?</h2>
+          <label class="co-wide">Notes <em>(optional)</em><textarea name="notes" rows="3" maxlength="300" placeholder="Allergies, special requests…"></textarea></label>
+        </section>
+      </div>
+
+      <aside class="co-summary" aria-labelledby="h-summary">
+        <h2 id="h-summary">Your order</h2>
+        <div id="co-items"></div>
+        <details class="co-extras" id="co-extras" hidden>
+          <summary>+ Add a drink or side</summary>
+          <div id="co-extras-list"></div>
+        </details>
+        <div class="co-total"><span>Total</span><strong id="co-total">£0.00</strong></div>
+        <p class="co-when" id="co-when">No collection time chosen yet</p>
+        <p class="co-error" id="co-error" role="alert" hidden></p>
+        <button class="co-btn co-btn-primary" id="co-submit" type="submit">Place order</button>
+        <p class="co-note">Online payment isn't enabled yet. Pay when you collect — we'll confirm your order by phone.</p>
+      </aside>
+    </form>
+
+    <section class="co-done" id="co-done" hidden aria-live="polite">
+      <div class="co-tick" aria-hidden="true">✓</div>
+      <h2 id="co-done-title"></h2>
+      <p id="co-done-text"></p>
+      <a class="co-btn co-btn-primary" href="index.html">Back to La Fontana</a>
+    </section>
+  </main>
+</body>
+</html>

@@ -28,17 +28,22 @@ const toppings = [
   'Pineapple','Spring Onion','Bacon','Pepperoni','Spicy Pork',
   'Chinese Chicken','Plain Chicken','Anchovies'
 ];
-const toppingPrice = 1;
+let toppingPrice = 1;
 const emptyToppings = () => toppings.map(()=>0);
 const validToppings = selection => Array.isArray(selection) && selection.length===toppings.length &&
   selection.every(qty=>Number.isInteger(qty) && qty>=0 && qty<=2);
 const toppingTotal = selection => selection.reduce((sum,qty)=>sum+qty*toppingPrice,0);
 const toppingDescription = selection => selection.flatMap((qty,index)=>qty ? [`${toppings[index]} x${qty}`] : []).join(', ');
-const itemUnitPrice = item => pizzas[item.index].price+toppingTotal(item.toppings);
+// Drinks and sides from the API. They sit outside the pizza ring and have no toppings or ingredients to remove.
+const extras = [];
+const pendingExtras = {}; // drinks/sides picked in the dropdown, added to the basket together with the pizza
+const extrasTotal = () => extras.reduce((sum,e)=>sum+e.price*(pendingExtras[e.id]||0),0);
+const menuItem = id => pizzas.find(p=>p.id===id) || extras.find(e=>e.id===id);
+const itemUnitPrice = item => menuItem(item.id).price+toppingTotal(item.toppings);
 const validRemovedIngredients = item => Array.isArray(item.removedIngredients) &&
   new Set(item.removedIngredients).size===item.removedIngredients.length &&
-  item.removedIngredients.every(index=>Number.isInteger(index) && index>=0 && index<pizzas[item.index].ingredients.length);
-const removedIngredientDescription = item => item.removedIngredients.map(index=>pizzas[item.index].ingredients[index]).join(', ');
+  item.removedIngredients.every(index=>Number.isInteger(index) && index>=0 && index<menuItem(item.id).ingredients.length);
+const removedIngredientDescription = item => item.removedIngredients.map(index=>menuItem(item.id).ingredients[index]).join(', ');
 
 const GBP = new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'});
 const $ = (sel) => document.querySelector(sel);
@@ -64,20 +69,82 @@ const ring = { items:[], geo:null, pos:selectedIndex, target:selectedIndex, anim
 const preloaded = new Set();
 let pizzaScroll = null;
 
-try {
-  const raw = JSON.parse(localStorage.getItem('la_fontana_demo_cart') || '[]');
-  if (Array.isArray(raw)) {
-    basket = raw.filter(item => item && Number.isInteger(item.index) && item.index >= 0 && item.index < pizzas.length &&
-      Number.isInteger(item.qty) && item.qty > 0 && (item.toppings===undefined || validToppings(item.toppings)) &&
-      (item.removedIngredients===undefined || validRemovedIngredients(item)))
-      .map(item=>({...item,toppings:item.toppings ?? emptyToppings(),removedIngredients:[...(item.removedIngredients ?? [])].sort((a,b)=>a-b)}));
-    if (basket.length!==raw.length) console.warn('Invalid saved basket items were discarded.');
-  }
-} catch (_) { basket = []; }
-
-function makeImagePath(pizza, large=false) {
-  return `assets/${pizza.id}${large ? '-feature' : ''}.webp`;
+function loadBasket() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('la_fontana_demo_cart') || '[]');
+    if (Array.isArray(raw)) {
+      basket = raw.filter(item => item && typeof item.id === 'string' && menuItem(item.id) &&
+        Number.isInteger(item.qty) && item.qty > 0 && (item.toppings===undefined || validToppings(item.toppings)) &&
+        (item.removedIngredients===undefined || validRemovedIngredients(item)))
+        .map(item=>({...item,toppings:item.toppings ?? emptyToppings(),removedIngredients:[...(item.removedIngredients ?? [])].sort((a,b)=>a-b)}));
+      if (basket.length!==raw.length) console.warn('Invalid saved basket items were discarded.');
+    }
+  } catch (_) { basket = []; }
 }
+
+// Menu comes from /api/menu (Supabase). The arrays above are the offline fallback, updated in place.
+async function loadMenu() {
+  try {
+    const res = await fetch('/api/menu', { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`menu ${res.status}`);
+    const data = await res.json();
+    const items = (data.items || []).filter(i => i.available !== false);
+    const pizzaItems = items.filter(i => (i.category || 'pizza') === 'pizza');
+    if (!pizzaItems.length) throw new Error('empty menu');
+    pizzas.splice(0, pizzas.length, ...pizzaItems.map(({ id, name, price, ingredients, note }) => ({ id, name, price, ingredients, ...(note ? { note } : {}) })));
+    extras.splice(0, extras.length, ...items.filter(i => i.category && i.category !== 'pizza')
+      .map(({ id, name, price, category, ingredients }) => ({ id, name, price, category, ingredients: ingredients || [] })));
+    if (data.toppings?.length) {
+      toppings.splice(0, toppings.length, ...data.toppings.map(t => t.name));
+      toppingPrice = data.toppings[0].price;
+    }
+    selectedToppings = emptyToppings();
+  } catch (error) {
+    console.info('Using built-in menu.', error.message);
+  }
+}
+
+function makeImagePath(item, large=false) {
+  if (item.category && item.category!=='pizza') return `assets/${item.category}.svg`;
+  return `assets/${item.id}${large ? '-feature' : ''}.webp`;
+}
+// Drinks & sides dropdown (under Topping): each row adds straight to the basket and shows a +/- once added.
+function renderExtras() {
+  const picker=$('#extras-picker');
+  if (!picker) return;
+  picker.hidden=!extras.length;
+  if (!extras.length) return;
+  const list=$('#extras-list');list.replaceChildren();
+  let count=0;
+  for (const item of extras) {
+    const row=pendingExtras[item.id]?{qty:pendingExtras[item.id]}:null;
+    count+=row?row.qty:0;
+    const line=document.createElement('div');line.className='extras-row';
+    const name=document.createElement('span');name.className='extras-name';name.textContent=item.name;
+    if (item.ingredients.length) { const small=document.createElement('small');small.textContent=item.ingredients.join(', ');name.append(small); }
+    const price=document.createElement('span');price.className='topping-price';price.textContent=GBP.format(item.price);
+    const change=delta=>{
+      const qty=Math.max(0,Math.min(30,(pendingExtras[item.id]||0)+delta));
+      if (qty) pendingExtras[item.id]=qty; else delete pendingExtras[item.id];
+      renderExtras();
+    };
+    let control;
+    if (row) {
+      control=document.createElement('div');control.className='quantity-stepper';
+      const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label','Remove one '+item.name);minus.addEventListener('click',()=>change(-1));
+      const out=document.createElement('output');out.textContent=row.qty;
+      const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label','Add one more '+item.name);plus.addEventListener('click',()=>change(1));
+      control.append(minus,out,plus);
+    } else {
+      control=document.createElement('button');control.type='button';control.className='extras-add';control.textContent='Add';control.setAttribute('aria-label','Select '+item.name);
+      control.addEventListener('click',()=>change(1));
+    }
+    line.append(name,price,control);list.append(line);
+  }
+  $('#extras-summary').textContent=count?`${count} selected · +${GBP.format(extrasTotal())}`:'Add to your order';
+  updateAddPrice();
+}
+
 function renderGallery() {
   gallery.replaceChildren();
   pizzas.forEach((pizza,index) => {
@@ -299,17 +366,22 @@ function renderToppings() {
   });
 }
 function positionToppingPanel() {
-  const picker=$('#topping-picker');
-  if(!picker.open)return;
+  document.querySelectorAll('.topping-picker').forEach(positionPicker);
+}
+function positionPicker(picker) {
+  if(picker.hidden||!picker.open)return;
   const rect=picker.querySelector('summary').getBoundingClientRect();
   const above=rect.top-16,below=window.innerHeight-rect.bottom-16;
   picker.classList.toggle('opens-below',below>above);
   picker.querySelector('.topping-panel').style.maxHeight=`${Math.max(0,Math.min(360,Math.max(above,below)))}px`;
 }
+function updateAddPrice() {
+  $('#add-price').textContent=GBP.format((pizzas[selectedIndex].price+toppingTotal(selectedToppings))*quantity+extrasTotal());
+}
 function updateToppingPrice() {
   const total=toppingTotal(selectedToppings);
   $('#topping-summary').textContent=total ? `+${GBP.format(total)} / pizza` : 'Choose extras';
-  $('#add-price').textContent=GBP.format((pizzas[selectedIndex].price+total)*quantity);
+  updateAddPrice();
   $('#topping-list').querySelectorAll('select').forEach((select,index)=>{
     select.value=String(selectedToppings[index]);
     select.closest('.topping-row').classList.toggle('is-selected',selectedToppings[index]>0);
@@ -377,7 +449,7 @@ function selectPizza(nextIndex,fromScroll=false) {
   if (!fromScroll && delta>pizzas.length/2) delta-=pizzas.length;
   if (fromScroll) delta=index-selectedIndex;
   selectedIndex=index;quantity=1;selectedToppings=emptyToppings();removedIngredients=[];
-  $('#topping-picker').open=false;
+  document.querySelectorAll('.topping-picker').forEach(p=>{p.open=false;});
   renderDetails();
   ring.target+=delta;
   showPizzaPhoto(index);
@@ -463,8 +535,9 @@ function updateBasket() {
   if (!basket.length) {
     const p=document.createElement('p');p.className='basket-empty';p.textContent='Your basket is empty. Choose a pizza to start.';node.append(p);
   }
-  basket.forEach(item=>{
-    const p=pizzas[item.index];
+  // Pizzas first, then drinks and sides.
+  [...basket].sort((a,b)=>((menuItem(a.id).category||'pizza')==='pizza'?0:1)-((menuItem(b.id).category||'pizza')==='pizza'?0:1)).forEach(item=>{
+    const p=menuItem(item.id);
     const row=document.createElement('div');row.className='basket-row';
     const img=document.createElement('img');img.src=makeImagePath(p);img.alt='';
     const info=document.createElement('div');const title=document.createElement('strong');title.textContent=p.name;
@@ -482,38 +555,58 @@ function updateBasket() {
     row.append(img,info,price);node.append(row);
   });
   $('#copy-order').disabled=basket.length===0;
+  $('#checkout-btn').disabled=basket.length===0;
   persistBasket();
+  renderExtras();
 }
 function openBasket(){
-  $('#drawer-backdrop').hidden=false;
+  const bd=$('#drawer-backdrop');clearTimeout(bd._t);bd.hidden=false;requestAnimationFrame(()=>requestAnimationFrame(()=>bd.classList.add('show')));
   const d=$('#basket-drawer');d.inert=false;d.setAttribute('aria-hidden','false');d.classList.add('open');document.body.classList.add('drawer-open');
   $('#close-basket').focus();
 }
 function closeBasket(){
-  const d=$('#basket-drawer');d.classList.remove('open');d.inert=true;d.setAttribute('aria-hidden','true');$('#drawer-backdrop').hidden=true;document.body.classList.remove('drawer-open');$('#cart-launch').focus();
+  const d=$('#basket-drawer');d.classList.remove('open');d.inert=true;d.setAttribute('aria-hidden','true');const bd=$('#drawer-backdrop');bd.classList.remove('show');clearTimeout(bd._t);bd._t=setTimeout(()=>{bd.hidden=true;},330);document.body.classList.remove('drawer-open');$('#cart-launch').focus();
 }
 function copyOrder(){
   if(!basket.length)return;
   const lines=['LA FONTANA — PRE-ORDER ENQUIRY',...basket.map(item=>{
     const extras=toppingDescription(item.toppings);
     const without=removedIngredientDescription(item);
-    return `${item.qty} × ${pizzas[item.index].name}${without ? ` (without: ${without})` : ''}${extras ? ` (extras per pizza: ${extras})` : ''} — ${GBP.format(item.qty*itemUnitPrice(item))}`;
+    return `${item.qty} × ${menuItem(item.id).name}${without ? ` (without: ${without})` : ''}${extras ? ` (extras per pizza: ${extras})` : ''} — ${GBP.format(item.qty*itemUnitPrice(item))}`;
   }),`Total: ${$('#basket-sum').textContent}`,'Please confirm availability and collection time.'];
   const text=lines.join('\n');
   if(navigator.clipboard && window.isSecureContext){navigator.clipboard.writeText(text).then(()=>showToast('Order copied — call the restaurant to confirm.')).catch(()=>fallbackCopy(text));}
   else fallbackCopy(text);
 }
+// Hands the basket to the checkout page. The server re-prices everything, so this snapshot is for display only.
+function goToCheckout(){
+  if(!basket.length)return;
+  const snapshot=basket.map(item=>{
+    const m=menuItem(item.id);
+    return {
+      id:m.id,name:m.name,category:m.category||'pizza',qty:item.qty,unit:itemUnitPrice(item),
+      removed:item.removedIngredients.map(i=>m.ingredients[i]),
+      toppings:item.toppings.flatMap((qty,i)=>qty?[{name:toppings[i],qty}]:[])
+    };
+  });
+  try{localStorage.setItem('la_fontana_checkout',JSON.stringify(snapshot));}
+  catch(_){showToast('Could not open checkout on this device.');return;}
+  window.location.href='checkout.html';
+}
 function fallbackCopy(text){
   const field=document.createElement('textarea');field.value=text;field.style.position='fixed';field.style.opacity='0';document.body.append(field);field.select();
   try{document.execCommand('copy');showToast('Order copied — call to confirm.');}catch(_){showToast('Please note down your order before calling.');}field.remove();
 }
-function init(){
+async function init(){
+  await loadMenu();
+  loadBasket();
   const photo=disc.firstElementChild;
   photo.dataset.pizza=pizzas[selectedIndex].id;
   photo.dataset.pos=String(ring.pos);
   photo.style.backgroundImage=`url("${makeImagePath(pizzas[selectedIndex],true)}")`;
   renderGallery();buildRing();layoutRing();renderToppings();renderDetails();updateBasket();
-  initPizzaScroll();
+  // The scroll-driven pinning (initPizzaScroll) is intentionally off: it hijacked the page and
+  // moved the scroll position on every selection. Arrows, names, thumbnails and keys still work.
   stabilizePizzaDetails();
   window.addEventListener('resize',stabilizePizzaDetails);
   if ('ResizeObserver' in window) {
@@ -543,26 +636,42 @@ function init(){
     showToast('Original ingredients restored.');
   });
   $('#add-to-basket').addEventListener('click',()=>{
-    const existing=basket.find(item=>item.index===selectedIndex && item.toppings.every((qty,index)=>qty===selectedToppings[index]) &&
+    const pizzaId=pizzas[selectedIndex].id;
+    const existing=basket.find(item=>item.id===pizzaId && item.toppings.every((qty,index)=>qty===selectedToppings[index]) &&
       item.removedIngredients.length===removedIngredients.length && item.removedIngredients.every((ingredient,index)=>ingredient===removedIngredients[index]));
-    if(existing)existing.qty+=quantity;else basket.push({index:selectedIndex,qty:quantity,toppings:[...selectedToppings],removedIngredients:[...removedIngredients]});
+    if(existing)existing.qty=Math.min(30,existing.qty+quantity);else basket.push({id:pizzaId,qty:quantity,toppings:[...selectedToppings],removedIngredients:[...removedIngredients]});
     $('#topping-picker').open=false;
-    updateBasket();showToast(`${quantity} × ${pizzas[selectedIndex].name} added to your basket`);
+    let extraCount=0;
+    for (const [id,qty] of Object.entries(pendingExtras)) {
+      const line=basket.find(b=>b.id===id);
+      if (line) line.qty=Math.min(30,line.qty+qty); else basket.push({id,qty,toppings:emptyToppings(),removedIngredients:[]});
+      extraCount+=qty;delete pendingExtras[id];
+    }
+    $('#extras-picker').open=false;
+    updateBasket();renderExtras();
+    showToast(`${quantity} × ${pizzas[selectedIndex].name}${extraCount?` + ${extraCount} drink/side${extraCount>1?'s':''}`:''} added to your basket`);
   });
   document.addEventListener('click',event=>{
-    if(!$('#topping-picker').contains(event.target))$('#topping-picker').open=false;
+    // Use the event path, not contains(): Add/+/− re-render the list, so event.target is already detached by now.
+    const path=event.composedPath();
+    document.querySelectorAll('.topping-picker').forEach(p=>{if(!path.includes(p))p.open=false;});
   });
-  $('#topping-picker').addEventListener('toggle',positionToppingPanel);
+  document.querySelectorAll('.topping-picker').forEach(p=>p.addEventListener('toggle',()=>{
+    if(p.open)document.querySelectorAll('.topping-picker').forEach(o=>{if(o!==p)o.open=false;});
+    positionPicker(p);
+  }));
   window.addEventListener('resize',positionToppingPanel);
   window.addEventListener('scroll',positionToppingPanel,{passive:true});
   $('#cart-launch').addEventListener('click',openBasket);
   $('#close-basket').addEventListener('click',closeBasket);
   $('#drawer-backdrop').addEventListener('click',closeBasket);
   $('#copy-order').addEventListener('click',copyOrder);
+  $('#checkout-btn').addEventListener('click',goToCheckout);
   document.addEventListener('keydown',event=>{
-    if(event.key==='Escape' && $('#topping-picker').open){
-      $('#topping-picker').open=false;
-      $('#topping-picker summary').focus({preventScroll:true});
+    const openPicker=document.querySelector('.topping-picker[open]');
+    if(event.key==='Escape' && openPicker){
+      openPicker.open=false;
+      openPicker.querySelector('summary').focus({preventScroll:true});
     }
     if(event.key==='Escape' && $('#basket-drawer').classList.contains('open'))closeBasket();
     if(['ArrowLeft','ArrowRight'].includes(event.key) && (document.activeElement?.closest('.pizza-stage') || document.activeElement?.closest('.pizza-gallery'))){

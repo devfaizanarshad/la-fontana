@@ -92,7 +92,7 @@
             <div class="gallery-wrap">
               <div class="pizza-gallery" id="pizza-gallery" aria-label="All pizzas on our menu"></div>
             </div>
-            <p class="selection-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 3 10l5 5M16 5l5 5-5 5M12 3v18"/></svg> Scroll to explore all pizzas, or choose a pizza below</p>
+            <p class="selection-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 3 10l5 5M16 5l5 5-5 5M12 3v18"/></svg> Use the arrows, or tap any pizza below</p>
           </div>
           <aside class="pizza-details" aria-live="polite" aria-atomic="true">
             <div class="details-top"><p class="eyebrow">SELECTED PIZZA</p><span class="details-number" id="details-number">01 / 15</span></div>
@@ -108,6 +108,14 @@
                 <h4>Choose your toppings</h4>
                 <p>£1.00 per extra, per pizza. Choose No, x1 or x2.</p>
                 <div id="topping-list" class="topping-list"></div>
+              </div>
+            </details>
+            <details class="topping-picker extras-picker" id="extras-picker" hidden>
+              <summary class="button button-outline topping-button">Drinks &amp; sides <span id="extras-summary">Add to your order</span><span class="topping-chevron" aria-hidden="true"></span></summary>
+              <div class="topping-panel">
+                <h4>Drinks &amp; sides</h4>
+                <p>Added straight to your basket.</p>
+                <div id="extras-list" class="topping-list"></div>
               </div>
             </details>
             <button class="button button-primary add-button" id="add-to-basket" type="button"><span>Add to basket</span><span id="add-price">£10.00</span></button>
@@ -149,7 +157,7 @@
   <aside class="basket-drawer" id="basket-drawer" role="dialog" aria-modal="true" aria-labelledby="basket-heading" aria-hidden="true" inert>
     <div class="drawer-header"><div><p class="eyebrow">LA FONTANA</p><h2 id="basket-heading">Your basket</h2></div><button type="button" class="icon-btn" id="close-basket" aria-label="Close basket">×</button></div>
     <div class="basket-items" id="basket-items"></div>
-    <div class="basket-bottom"><div class="basket-sum"><span>Estimated total</span><strong id="basket-sum">£0.00</strong></div><p>Demo basket only — checkout and payment require integration.</p><button class="button button-primary copy-order" id="copy-order" type="button">Copy order for pre-order</button><a href="tel:+447719663540" class="button button-outline call-order">Call 07719 663 540</a></div>
+    <div class="basket-bottom"><div class="basket-sum"><span>Estimated total</span><strong id="basket-sum">£0.00</strong></div><p>Online payment is not enabled yet. Orders are saved and the restaurant will confirm by phone.</p><button class="button button-primary checkout-btn" id="checkout-btn" type="button">Checkout</button><button class="button button-outline copy-order" id="copy-order" type="button">Copy order for pre-order</button><a href="tel:+447719663540" class="button button-outline call-order">Call 07719 663 540</a></div>
   </aside>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
