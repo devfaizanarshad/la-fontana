@@ -419,7 +419,7 @@ function stabilizePizzaDetails() {
   probe.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
   Object.assign(probe.style,{
     position:'absolute',left:'-10000px',top:'0',visibility:'hidden',
-    width:`${details.getBoundingClientRect().width}px`
+    width:getComputedStyle(details).width   // layout width: unaffected when the pinned showcase is scaled down
   });
   const selectors=['.pizza-name-price','.pizza-description','.ingredient-list'];
   const blocks=selectors.map(selector=>probe.querySelector(selector));
@@ -432,7 +432,7 @@ function stabilizePizzaDetails() {
     blocks[1].textContent=describePizza(pizza);
     blocks[2].replaceChildren(...pizza.ingredients.map(makeIngredientChip));
     blocks.forEach((block,index)=>{
-      heights[index]=Math.max(heights[index],Math.ceil(block.getBoundingClientRect().height));
+      heights[index]=Math.max(heights[index],Math.ceil(parseFloat(getComputedStyle(block).height)));
     });
   });
   probe.remove();
@@ -456,16 +456,44 @@ function selectPizza(nextIndex,fromScroll=false) {
   animateRing();
   preloadAround(index);
 }
+// Scroll-driven showcase: while you scroll through the section the pizza block stays pinned and each
+// scroll step selects the next pizza. The layout is never resized or rearranged: if the block is taller
+// than the screen it is scaled down evenly, so it looks the same and nothing (like Add to basket) is cut off.
+// Desktop pins the whole showcase (pizza + details); phones pin the pizza column and the details follow below.
 function initPizzaScroll() {
-  const track=$('.pizza-left');
   const section=$('#pizzas');
-  const heading=section.querySelector('.section-heading');
+  const showcase=section.querySelector('.showcase');
+  const left=$('.pizza-left');
+  const track=document.createElement('div');
+  track.className='pizza-scroll-track';
+  showcase.before(track);
+  track.append(showcase);
   const panel=document.createElement('div');
   panel.className='pizza-scroll-panel';
-  panel.append(...track.childNodes);
-  track.append(panel);
+  panel.append(...left.childNodes);
+  left.append(panel);
   document.documentElement.classList.add('pizza-scroll-enabled');
-  let start=0,step=1,end=0,frame=0,wasActive=false;
+  const phone=window.matchMedia('(max-width:860px)');
+  const GAP=10;
+  const details=showcase.querySelector('.pizza-details');
+  let start=0,step=1,end=0,frame=0,wasActive=false,tight=false,naturalPad=0;
+  // Short screens (desktop): tighten the spacing in the details and shorten the pizza area a little,
+  // so everything fits at full width instead of shrinking the whole block.
+  const setTight=on=>{
+    if (on===tight) return;
+    tight=on;
+    document.documentElement.classList.toggle('pizza-scroll-tight',on);
+    stage.style.height='';details.style.paddingTop='';
+    stabilizePizzaDetails();
+  };
+  // Natural height of the pinned block, sized for its tallest state (Calzone makes the pizza area taller).
+  const tallestOf=scene=>{
+    const calzone=stage.classList.contains('calzone-selected');
+    stage.classList.add('calzone-selected');
+    const height=scene.offsetHeight;
+    stage.classList.toggle('calzone-selected',calzone);
+    return height;
+  };
   const update=()=>{
     frame=0;
     const y=window.scrollY;
@@ -479,23 +507,42 @@ function initPizzaScroll() {
   const schedule=()=>{
     if (!frame) frame=requestAnimationFrame(update);
   };
-  const measure=()=>{
-    const headingHeight=heading.offsetHeight;
-    section.style.setProperty('--pizza-heading-height',`${headingHeight}px`);
-    const hint=panel.querySelector('.selection-hint');
-    const hintStyle=getComputedStyle(hint);
-    const top=window.innerWidth<=590?58:70;
-    const available=window.innerHeight-24-headingHeight-gallery.parentElement.offsetHeight
-      -hint.offsetHeight-parseFloat(hintStyle.marginTop)-parseFloat(hintStyle.marginBottom);
-    const maxDiameter=window.innerWidth>=1600?870:810;
-    const diameter=Math.max(1,Math.min(track.clientWidth*(window.innerWidth<=590?.86:.94),
-      maxDiameter,(available-top)/.58));
-    section.style.setProperty('--pizza-disc-size',`${diameter}px`);
-    section.style.setProperty('--pizza-stage-height',`${top+diameter*.58}px`);
+  const measure=full=>{
+    const scene=phone.matches?panel:showcase;      // what stays pinned
+    const holder=phone.matches?left:track;          // its parent, made tall enough to scroll through every pizza
+    (phone.matches?track:left).style.height='';
+    const avail=window.innerHeight-GAP*2;
+    if (phone.matches) setTight(false);
+    else if (full===true || !tight) {
+      setTight(false);
+      naturalPad=parseFloat(getComputedStyle(details).paddingTop)||0;
+      if (tallestOf(scene)>avail) setTight(true);
+    }
+    if (tight) {
+      stage.style.height='';
+      const calzone=stage.classList.contains('calzone-selected');
+      stage.classList.remove('calzone-selected');
+      const normal=stage.offsetHeight,over=panel.offsetHeight-avail;
+      stage.classList.toggle('calzone-selected',calzone);
+      stage.style.height=`${Math.max(240,normal-Math.max(0,over))}px`;   // same height for every pizza, Calzone included
+      layoutRing();
+      // Give back the space above the details that is not needed, so the block fills the screen height.
+      details.style.paddingTop='';
+      const spare=avail-details.offsetHeight;
+      if (spare>0) details.style.paddingTop=`${Math.min(naturalPad,2+spare)}px`;
+    }
+    const tallest=tallestOf(scene);
+    const height=scene.offsetHeight;
+    const scale=Math.min(1,avail/tallest);   // only if it still does not fit (very short screens)
+    const shown=tallest*scale;
+    const top=Math.max(GAP,(window.innerHeight-shown)/2);
+    section.style.setProperty('--scene-scale',String(scale));
+    section.style.setProperty('--scene-top',`${top}px`);
+    section.style.setProperty('--scene-pull',`${shown-height}px`);   // the scaled block only takes up its visible height
     step=Math.max(160,window.innerHeight*.4);
     const distance=step*pizzas.length;
-    track.style.height=`${panel.offsetHeight+distance}px`;
-    start=track.getBoundingClientRect().top+window.scrollY-12-headingHeight;
+    holder.style.height=`${shown+distance}px`;
+    start=holder.getBoundingClientRect().top+window.scrollY-top;
     end=start+distance;
     schedule();
   };
@@ -503,15 +550,15 @@ function initPizzaScroll() {
     goTo(index){
       if (window.scrollY<start || window.scrollY>end) return;
       window.scrollTo({top:start+(index+.5)*step,behavior:'instant'});
-    }
+    },
+    get range(){ return {start,end,step}; }
   };
   window.addEventListener('scroll',schedule,{passive:true});
-  window.addEventListener('resize',measure);
+  window.addEventListener('resize',()=>measure(true));
   if ('ResizeObserver' in window) {
     const observer=new ResizeObserver(measure);
     observer.observe(panel);
-    observer.observe(heading);
-    observer.observe(gallery);
+    observer.observe(showcase);
   }
   measure();
 }
@@ -605,8 +652,7 @@ async function init(){
   photo.dataset.pos=String(ring.pos);
   photo.style.backgroundImage=`url("${makeImagePath(pizzas[selectedIndex],true)}")`;
   renderGallery();buildRing();layoutRing();renderToppings();renderDetails();updateBasket();
-  // The scroll-driven pinning (initPizzaScroll) is intentionally off: it hijacked the page and
-  // moved the scroll position on every selection. Arrows, names, thumbnails and keys still work.
+  initPizzaScroll();
   stabilizePizzaDetails();
   window.addEventListener('resize',stabilizePizzaDetails);
   if ('ResizeObserver' in window) {
